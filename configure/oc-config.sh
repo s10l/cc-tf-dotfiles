@@ -353,13 +353,6 @@ jq --arg omlx_key "${OMLX_API_KEY}" --argjson omlx '{
     "baseURL": "http://localhost:11433/v1"
   },
   "models": {
-    "Qwen3.8-9B-Distill-oQ8e-mtp": {
-      "name": "Qwen3.8-9B-Distill-oQ8e-mtp",
-      "limit": {
-        "context": 262144,
-        "output": 32768
-      }
-    },
     "Qwen4-35B-A3B-oQ4e-mtp": {
       "name": "Qwen4-35B-A3B-oQ4e-mtp",
       "limit": {

@@ -332,7 +332,17 @@ if jq -e 'has("apiKey")' "${WORK_FILE}" >/dev/null 2>&1; then
 fi
 
 # The omlx roster this run installs. Any other Qwen model currently under the
-# provider is dropped, so the picker only offers these.
+# provider is dropped, so the picker only offers these. Context limits are the
+# max_model_len oMLX reports for each model; re-check them with a read-only call
+# (the key comes from Infisical and is never written here):
+#   . lib/common.sh; key="$(fetch_secret omlx /ai-api-keys x)"
+#   curl -s -H "Authorization: Bearer $key" http://127.0.0.1:11433/v1/models \
+#     | jq -r '.data[] | [.id, .max_model_len] | @tsv'
+# No entry carries "variants": each model runs one window, so the picker offers
+# no smaller presets and the declared context is the one the backend must
+# accept. That needs the explicit del() in the merge below: "*" merges objects
+# recursively, so simply leaving "variants" out of an entry would keep whatever
+# an earlier run wrote.
 TMPFILE=$(mktemp)
 jq --arg omlx_key "${OMLX_API_KEY}" --argjson omlx '{
   "npm": "@ai-sdk/openai-compatible",
@@ -346,47 +356,20 @@ jq --arg omlx_key "${OMLX_API_KEY}" --argjson omlx '{
       "limit": {
         "context": 262144,
         "output": 32768
-      },
-      "variants": {
-        "256k": {
-          "limit": {
-            "context": 262144
-          }
-        },
-        "128k": {
-          "limit": {
-            "context": 131072
-          }
-        },
-        "64k": {
-          "limit": {
-            "context": 65536
-          }
-        }
       }
     },
     "Qwen3.6-35B-A3B-oQ4e-mtp": {
       "name": "Qwen3.6-35B-A3B-oQ4e-mtp",
       "limit": {
+        "context": 131072,
+        "output": 32768
+      }
+    },
+    "Qwen4-35B-A3B-oQ4e-mtp": {
+      "name": "Qwen4-35B-A3B-oQ4e-mtp",
+      "limit": {
         "context": 262144,
         "output": 32768
-      },
-      "variants": {
-        "256k": {
-          "limit": {
-            "context": 262144
-          }
-        },
-        "128k": {
-          "limit": {
-            "context": 131072
-          }
-        },
-        "64k": {
-          "limit": {
-            "context": 65536
-          }
-        }
       }
     },
     "Qwen3.6-35B-A3B-oQ6e-mtp": {
@@ -399,36 +382,12 @@ jq --arg omlx_key "${OMLX_API_KEY}" --argjson omlx '{
     "Qwen3.8-27B-oQ4e-mtp": {
       "name": "Qwen3.8-27B-oQ4e-mtp",
       "limit": {
-        "context": 131072,
+        "context": 147456,
         "output": 32768
-      }
-    },
-    "Qwen3.8-27B-oQ8e-mtp": {
-      "name": "Qwen3.8-27B-oQ8e-mtp",
-      "limit": {
-        "context": 262144,
-        "output": 32768
-      },
-      "variants": {
-        "256k": {
-          "limit": {
-            "context": 262144
-          }
-        },
-        "128k": {
-          "limit": {
-            "context": 131072
-          }
-        },
-        "64k": {
-          "limit": {
-            "context": 65536
-          }
-        }
       }
     }
   }
-}' '.provider.omlx = ((.provider.omlx // {}) as $t | $omlx as $s | $t * $s | del(.apiKey) | .models = ((($t.models // {}) | to_entries | map(. as $e | select(($e.key | ascii_downcase | startswith("qwen") | not) or ($s.models | has($e.key)))) | from_entries) * $s.models) | .options = ((.options // {}) + (if $omlx_key == "" then {} else {apiKey: $omlx_key} end))) | del(.apiKey)' "${WORK_FILE}" > "${TMPFILE}" || {
+}' '.provider.omlx = ((.provider.omlx // {}) as $t | $omlx as $s | $t * $s | del(.apiKey) | .models = ((($t.models // {}) | to_entries | map(. as $e | select(($e.key | ascii_downcase | startswith("qwen") | not) or ($s.models | has($e.key)))) | from_entries) * $s.models) | .models |= with_entries(.key as $k | if ($s.models | has($k)) then .value |= del(.variants) else . end) | .options = ((.options // {}) + (if $omlx_key == "" then {} else {apiKey: $omlx_key} end))) | del(.apiKey)' "${WORK_FILE}" > "${TMPFILE}" || {
   echo "[opencode] FAILED: merging omlx provider config into ${CONFIG_FILE}" >&2
   exit 1
 }

@@ -44,7 +44,7 @@ cat > "${AGENTS_FILE}" << 'EOF'
   dotfiles bootstrap copies them in. If a skill looks wrong, stale or missing,
   say so and let the user re-run the bootstrap — do not edit the installed
   copy, it is replaced on the next run.
-- This file, the `instructions` entry in `opencode.json(c)`, the
+- This file, the `instructions` and `model` entries in `opencode.json(c)`, the
   `permission` / `provider.omlx` entries and the `mcp.home-assistant` /
   `mcp.ha-mcp-admin` entries are generated the same way. The bootstrap script is
   the source of truth; these files are its output.
@@ -196,10 +196,13 @@ if ! jq -e . "${WORK_FILE}" >/dev/null 2>&1; then
 fi
 
 # Snapshot of everything this script must not touch. provider.omlx, permission,
-# instructions and the MCP entries below are the only keys it is allowed to
-# change; anything else that moves between here and the final write is a bug,
-# and the write is refused. Taken after sanitising, so stripped JSONC comments
-# do not count as a change.
+# instructions, the root model default and the MCP entries below are the only
+# keys it is allowed to change; anything else that moves between here and the
+# final write is a bug, and the write is refused. Taken after sanitising, so
+# stripped JSONC comments do not count as a change.
+#
+# .model is owned but only ever rewritten towards the omlx default below: a
+# default pointing at another provider is a hand-written choice and stays.
 #
 # Root .apiKey is also excluded, and only ever deleted: earlier versions of
 # this script wrote the key there, which the config schema rejects (both the
@@ -216,7 +219,7 @@ fi
 # ha-mcp-admin merges: a bare "mcp": {} is dropped, anything else is compared.
 # .mcp["esphome"] is excluded and only ever deleted: the entry was retired, and
 # configs from earlier script versions must lose it.
-SNAP_FILTER='del(.provider.omlx, .permission, .instructions, .apiKey, .mcp["home-assistant"], .mcp["esphome"], .mcp["ha-mcp-admin"]) | if (.provider // {}) == {} then del(.provider) else . end | if (.mcp // {}) == {} then del(.mcp) else . end'
+SNAP_FILTER='del(.provider.omlx, .permission, .instructions, .model, .apiKey, .mcp["home-assistant"], .mcp["esphome"], .mcp["ha-mcp-admin"]) | if (.provider // {}) == {} then del(.provider) else . end | if (.mcp // {}) == {} then del(.mcp) else . end'
 jq -S "${SNAP_FILTER}" "${WORK_FILE}" > "${SNAP_FILE}"
 
 if jq -e ".instructions" "${WORK_FILE}" >/dev/null 2>&1; then
@@ -429,6 +432,47 @@ fi
 
 rm -f "${SERVED_FILE}" "${BEFORE_FILE}"
 
+# Default model for new sessions. The root "model" keeps only provider and model
+# and never a "#variant", so this names the Qwen4 entry at its base window
+# (256k); the 384k window stays an opt-in variant. The script owns the key, so
+# the snapshot filter above excludes it.
+#
+# Written when the config has no default, and normalised when that default
+# already points at omlx: the roster decides which omlx model is the standard.
+# A default pointing anywhere else is a hand-written choice and is left alone.
+# The model has to survive the merge and the pruning above, or every new session
+# would start on one that fails.
+set_default_model() {
+  TMPFILE=$(mktemp)
+  jq --arg model "${DEFAULT_MODEL}" '.model = $model' "${WORK_FILE}" > "${TMPFILE}" || {
+    echo "[opencode] FAILED: writing the default model into ${CONFIG_FILE}" >&2
+    exit 1
+  }
+  mv "${TMPFILE}" "${WORK_FILE}"
+}
+
+DEFAULT_MODEL="omlx/Qwen4-35B-A3B-oQ4e-mtp"
+DEFAULT_MODEL_ID="${DEFAULT_MODEL#omlx/}"
+if ! jq -e --arg id "${DEFAULT_MODEL_ID}" '(.provider.omlx.models // {}) | has($id)' \
+  "${WORK_FILE}" >/dev/null 2>&1; then
+  echo "[opencode] skipping: default model, omlx does not offer ${DEFAULT_MODEL_ID}" >&2
+else
+  current_model="$(jq -r '.model | if type == "string" then . elif . == null then "" else "a non-string value" end' "${WORK_FILE}")"
+  case "${current_model}" in
+    ""|omlx/*)
+      if [ "${current_model}" != "${DEFAULT_MODEL}" ]; then
+        set_default_model
+        echo "[opencode] set default model ${DEFAULT_MODEL}${current_model:+ (was ${current_model})}"
+      else
+        echo "[opencode] default model already ${DEFAULT_MODEL}"
+      fi
+      ;;
+    *)
+      echo "[opencode] skipping: default model, keeping ${current_model}; the script only sets a missing or omlx default" >&2
+      ;;
+  esac
+fi
+
 # home-assistant MCP. The script owns this one entry: it is replaced outright on
 # every run, so hand-edits to it do not survive. Other MCP entries are untouched.
 # Both values are passed in, so neither the host nor the token appears in the jq
@@ -497,7 +541,7 @@ fi
 TMPFILE=$(mktemp)
 jq -S "${SNAP_FILTER}" "${WORK_FILE}" > "${TMPFILE}"
 if ! diff -u "${SNAP_FILE}" "${TMPFILE}" >/dev/null 2>&1; then
-  echo "[opencode] ABORT: the merge would change ${CONFIG_FILE} outside provider.omlx / permission / instructions / the MCP entries / a removed root apiKey" >&2
+  echo "[opencode] ABORT: the merge would change ${CONFIG_FILE} outside provider.omlx / permission / instructions / the model default / the MCP entries / a removed root apiKey" >&2
   diff -u "${SNAP_FILE}" "${TMPFILE}" >&2 || true
   echo "[opencode]   ${CONFIG_FILE} was left untouched; please report this" >&2
   rm -f "${TMPFILE}"

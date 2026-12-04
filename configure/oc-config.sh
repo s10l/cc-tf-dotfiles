@@ -331,9 +331,11 @@ if jq -e 'has("apiKey")' "${WORK_FILE}" >/dev/null 2>&1; then
   echo "[opencode] removing stray root-level apiKey (the key belongs in provider.omlx.options)"
 fi
 
-# The omlx roster this run installs. Any other Qwen model currently under the
-# provider is dropped, so the picker only offers these. Context limits are the
-# max_model_len oMLX reports for each model; re-check them with a read-only call
+# The omlx roster this run installs: the Qwen models oMLX serves and this config
+# should offer. Any other Qwen model currently under the provider is dropped, so
+# the picker only offers these; a roster entry oMLX stops serving is pruned after
+# the merge, below. Context limits are the max_model_len oMLX reports for each
+# model; re-check them with a read-only call
 # (the key comes from Infisical and is never written here):
 #   . lib/common.sh; key="$(fetch_secret omlx /ai-api-keys x)"
 #   curl -s -H "Authorization: Bearer $key" http://127.0.0.1:11433/v1/models \
@@ -358,24 +360,10 @@ jq --arg omlx_key "${OMLX_API_KEY}" --argjson omlx '{
         "output": 32768
       }
     },
-    "Qwen3.6-35B-A3B-oQ4e-mtp": {
-      "name": "Qwen3.6-35B-A3B-oQ4e-mtp",
-      "limit": {
-        "context": 131072,
-        "output": 32768
-      }
-    },
     "Qwen4-35B-A3B-oQ4e-mtp": {
       "name": "Qwen4-35B-A3B-oQ4e-mtp",
       "limit": {
         "context": 262144,
-        "output": 32768
-      }
-    },
-    "Qwen3.6-35B-A3B-oQ6e-mtp": {
-      "name": "Qwen3.6-35B-A3B-oQ6e-mtp",
-      "limit": {
-        "context": 131072,
         "output": 32768
       }
     },
@@ -393,6 +381,52 @@ jq --arg omlx_key "${OMLX_API_KEY}" --argjson omlx '{
 }
 mv "${TMPFILE}" "${WORK_FILE}"
 echo "[opencode] configured omlx provider"
+
+# Prune every model entry oMLX does not serve. A stale entry stays reachable in
+# the picker and then fails on the first request, so the config must not keep
+# one. The check is a read-only GET on the baseURL the merge above wrote, with
+# the same key — nothing is printed or stored about that key.
+#
+# Pruning needs proof. Without it an unreachable server, a missing key or a
+# rejected one would delete the whole provider, so: no key, a failed request or
+# an empty answer each log a skip and remove nothing. Roster entries are pruned
+# too — the roster states what is wanted, this states what can work.
+OMLX_MODELS_URL="$(jq -r '.provider.omlx.options.baseURL // "http://localhost:11433/v1"' "${WORK_FILE}")"
+SERVED_FILE=$(mktemp)
+BEFORE_FILE=$(mktemp)
+jq -r '(.provider.omlx.models // {}) | keys[]' "${WORK_FILE}" | sort > "${BEFORE_FILE}"
+
+if [ -z "${OMLX_API_KEY}" ]; then
+  echo "[opencode] skipping: pruning unserved omlx models, no API key" >&2
+elif ! curl -sS -m 10 -H "Authorization: Bearer ${OMLX_API_KEY}" "${OMLX_MODELS_URL}/models" 2>/dev/null \
+  | jq -r '.data[]?.id // empty' | sort > "${SERVED_FILE}"; then
+  echo "[opencode] skipping: pruning unserved omlx models, ${OMLX_MODELS_URL} did not answer" >&2
+elif [ ! -s "${SERVED_FILE}" ]; then
+  echo "[opencode] skipping: pruning unserved omlx models, ${OMLX_MODELS_URL} returned no models" >&2
+fi
+
+if [ -s "${SERVED_FILE}" ]; then
+  TMPFILE=$(mktemp)
+  jq --rawfile served "${SERVED_FILE}" '
+    ($served | split("\n") | map(select(length > 0))) as $served_ids
+    | .provider.omlx.models |= with_entries(.key as $k | select(($served_ids | index($k)) != null))
+  ' "${WORK_FILE}" > "${TMPFILE}" || {
+    echo "[opencode] FAILED: pruning unserved omlx models in ${CONFIG_FILE}" >&2
+    exit 1
+  }
+  mv "${TMPFILE}" "${WORK_FILE}"
+
+  AFTER_FILE=$(mktemp)
+  jq -r '(.provider.omlx.models // {}) | keys[]' "${WORK_FILE}" | sort > "${AFTER_FILE}"
+  while IFS= read -r removed; do
+    if [ -n "${removed}" ]; then
+      echo "[opencode] removed omlx model not served: ${removed}"
+    fi
+  done < <(comm -23 "${BEFORE_FILE}" "${AFTER_FILE}")
+  rm -f "${AFTER_FILE}"
+fi
+
+rm -f "${SERVED_FILE}" "${BEFORE_FILE}"
 
 # home-assistant MCP. The script owns this one entry: it is replaced outright on
 # every run, so hand-edits to it do not survive. Other MCP entries are untouched.

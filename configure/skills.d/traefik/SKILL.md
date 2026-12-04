@@ -50,20 +50,25 @@ Reference implementations:
 The dashboard uses basic auth. `TRAEFIK_ADMIN` is a project CI variable with
 the value `user:htpasswd-hash`.
 
-- The pipeline **must** fail early with a clear reason when it is unset. Keep
-  both checks:
+- The pipeline **must** fail early with a clear reason when it is unset or
+  malformed. Put the validation in `scripts/preflight.sh` and run it from:
   - a `check-required-vars` job in the `validate` stage without rules, and
-  - the same check in `.ssh_and_docker` as defense in depth.
+  - `.ssh_and_docker` as defense in depth.
+- The preflight script must check for the `user:hash` shape and a non-empty
+  hash part, not just non-empty. A value of `user:` would otherwise produce an
+  empty dashboard password.
 - The message must name the variable and the fix, for example:
-  `ERROR: TRAEFIK_ADMIN is not set. Add it as a masked project CI variable (value: user:htpasswd-hash) before building or deploying traefik.`
+  `ERROR: TRAEFIK_ADMIN is not set. Add it as a masked project CI variable (value: user:htpasswd-hash, raw=true) before building or deploying traefik.`
 - Never default it to empty, never hard-code a hash in `compose.yml`, never
   print or log it.
 - Do not weaken or remove the guard because a pipeline looks green otherwise.
   An empty `basicauth.users` is an unauthenticated dashboard, not a warning.
 
-GitLab may reject `masked=true` for an htpasswd hash because the value contains
-`$`. If masking is rejected, store it unmasked/unprotected (the existing
-sibling projects do the same) and keep it out of logs. The guard still applies.
+Set the variable with `raw=true` **and** `masked=true`. With `raw=false`,
+GitLab expands the `$...` sequences in the htpasswd hash and the value
+collapses to just `user:`; the preflight check catches this. If the GitLab
+version still rejects `masked=true` for the hash, store it unmasked (or
+protected where the Renovate path does not need it) and keep it out of logs.
 
 ## Hard rule 2: certificate lineages
 

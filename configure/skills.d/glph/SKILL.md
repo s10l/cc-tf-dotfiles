@@ -70,6 +70,7 @@ Every non-matrix job carries a `resource_group`: duplicate work never races, and
 - **Matrix exception**: a `parallel: matrix` job carries **no** `resource_group`. The matrix exists to run its legs concurrently — if matrix is used, concurrency is planned. The same-kind serialization rule above does not apply between a matrix's legs or between matrix builds of the same kind. When the legs must serialize anyway (they push shared tags, or the build is not safe to repeat), drop the matrix and use per-target jobs instead, each with a group keyed on the target artifact — distinct targets stay concurrent, same-target writes across pipelines serialize.
 - **Deploy pipelines**: ONE group for the whole pipeline. Every step that belongs to the deploy — provisioning, one-time backfills, `docker compose up`, smoke checks — carries the same `resource_group: deploy-<target>` (one group per host target when the repo deploys to several). No two deploy steps ever run concurrently with each other, and no other job touches that host while a deploy runs.
 - The renovate pre-pull job (`docker-deploy-renovate`) shares the deploy group — it reaches the host too.
+- For Traefik edge repositories (`vps/<group>/traefik`) the `traefik` skill adds the host-specific rules: one `traefik-<group>` group on all three host-touching jobs, `retry` on them, the shipped `compose.yml`, and local recovery on the host.
 
 Audit checks:
 

@@ -27,6 +27,8 @@ traefik/
 ├── renovate.json
 ├── README.md
 ├── AGENTS.md
+├── scripts/
+│   └── preflight.sh
 └── distrib/
     ├── conf/
     │   ├── middlewares.http-to-https-redirect.yml
@@ -41,7 +43,9 @@ traefik/
 
 Reference implementations:
 
-- `vps/lab-stefanbickel-com/traefik` - one lineage, `CERT_LINEAGES` guard.
+- `vps/lab-stefanbickel-com/traefik` - one lineage, `CERT_LINEAGES` guard,
+  shared `resource_group` + retry, ships `compose.yml`/`.env`, expiry guard,
+  local recovery runbook. The reference for the newer edges.
 - `vps/vps-rapid-curie/traefik` - `resource_group`, retry, waits for
   Infisical when the edge itself serves it.
 - `vps/tomato-goldfisch/traefik` - daily certificate schedule.
@@ -150,19 +154,30 @@ and the name describes the host, not the job or the pipeline — in these repos
    `glab api "projects/<url-encoded-path>/pipeline_schedules"` and check
    `cron`, `cron_timezone`, `active` and `next_run_at`.
 6. Both cert jobs check the fetched certificate with
-   `openssl x509 -noout -checkend 1209600` (14 days). An unchanged but
-   nearly-expired certificate fails the pipeline with a clear message. The
-   sibling repos do not have this check yet; keep it where the edge matters.
+   `openssl x509 -noout -checkend 1209600` (14 days) *before* they ship or
+   install it, and fail with a pointer to the publisher. The digest comparison
+   cannot catch this on its own: a stopped renewal leaves the fetched file
+   identical, so the edge would keep serving an almost-dead certificate while
+   every job reports `unchanged, nothing installed`.
+   Most edges terminate exactly one lineage; the check still loops over
+   `CERT_LINEAGES` so it stays correct if a second one ever appears. Add the
+   check wherever a sibling repo lacks it.
+7. `scripts/preflight.sh` asserts that `openssl` exists in the pipeline image.
+   The expiry guard does not run on MR pipelines, so a missing binary would
+   otherwise only surface on a main deploy.
 
 ## Dashboard auth
 
-- Default: basic auth only (`admin-auth`).
-- mTLS is opt-in later: add `mtls-forward-common-name@file` and
-  `tls.options=mtls@file` to the dashboard router, and keep the `mtls` TLS
-  option plus the tracked client CA.
-- The `mtls` option and `mtls-forward-common-name` middleware stay in
-  `distrib/conf/` even when the dashboard does not use them, because GitLab
-  and chronograf do.
+- Basic auth (`admin-auth`) is the minimum; every edge has it.
+- The newer edges also put mTLS in front of the dashboard: the router carries
+  `mtls-forward-common-name@file` and `tls.options=mtls@file`.
+  `vps/lab-stefanbickel-com/traefik` is the reference — read the repo's
+  `compose.yml` before assuming which of the two applies.
+- A plain `curl https://<dashboard>/` then ends with the TLS alert
+  `certificate required`. That is the gate working, not a broken edge.
+- The `mtls` TLS option and the `mtls-forward-common-name` middleware stay in
+  `distrib/conf/` even when the dashboard does not use them, because other
+  services behind the same edge do.
 
 ## Private entrypoint (host-specific)
 
@@ -194,10 +209,15 @@ Some hosts serve internal GitLab/registry on a second entrypoint:
   may recreate the live edge with the old config.
 - The old `fetch-certs.sh` is obsolete. Certificates come from Infisical via
   the pipeline.
-- Set `COMPOSE_PROJECT_NAME` in CI when replacing an existing manual stack, so
-  the first deploy adopts/replaces the old container instead of failing on the
-  name. If it is set in CI, set the same value in the host `.env`, or a manual
-  `docker compose up` addresses a different project.
+- Pin the project in `compose.yml` with `name: traefik`. Without it the project
+  name comes from the directory the file is run in, so CI (checkout dir) and the
+  host (`/opt/volumes/traefik`) would have to agree by accident — and a manual
+  `docker compose up` from any other path would start a second stack fighting
+  the live edge for `container_name: traefik`. A CI variable cannot do this: the
+  host has no CI variables, only the `.env`.
+- When replacing an existing manual stack, adopt it once with an explicit
+  project name (`docker compose -p traefik up -d`) instead of letting the first
+  deploy fail on the container name.
 
 ## Local recovery (no GitLab)
 
@@ -281,6 +301,12 @@ artifacts in `distrib/certs/<lineage>/` and must never be committed.
   by the deploy user, gitignored, and never copy it anywhere else.
 - Write it without echoing the value (`umask 077`, redirect into the file), so
   the secret never appears in a job log.
+- Write it single-quoted: `printf "TRAEFIK_ADMIN='%s'\n" "$TRAEFIK_ADMIN" > .env`.
+  Compose uses single-quoted `.env` values literally; unquoted or double-quoted
+  values are `$`-expanded and the htpasswd hash collapses. Confirm once on the
+  host after the first deploy:
+  `docker inspect traefik --format '{{json .Config.Labels}}' | tr ',' '\n' | grep basicauth`
+  must show single `$` characters, never `$$` and never an empty value.
 - The tracked `distrib/certs/*_clients-cacert.pem` is a CA certificate, not a
   lineage and not a private key; it stays committed on purpose.
 

@@ -224,6 +224,12 @@ else
           "~/.agents/*": "allow"
         }
         end)
+    | .permission.edit = (
+        if ((.permission.edit // {}) | type) == "string" then .permission.edit
+        else (.permission.edit // {}) + {
+          "~/.agents/inventory.md": "allow"
+        }
+        end)
     | .permission.external_directory = (
         if ((.permission.external_directory // {}) | type) == "string" then .permission.external_directory
         else (.permission.external_directory // {}) + {

@@ -1,6 +1,6 @@
 ---
 name: glph
-description: Inspect a .gitlab-ci pipeline and propose a plan to harmonize/align it
+description: Inspect a .gitlab-ci pipeline and propose a plan to harmonize/align it - image pins, resource groups, rules, and the path filters plus chore bypass that keep a push which changed no code from building artifacts or deploying. Use when reviewing or restructuring a pipeline, or when a docs-only or chore commit should not trigger a build, an artifact or a deployment.
 ---
 
 ## What I do
@@ -9,8 +9,9 @@ description: Inspect a .gitlab-ci pipeline and propose a plan to harmonize/align
 2. Audit the pipeline against the rules below.
 3. Produce a harmonization/refactor plan with concrete diffs. Show every proposed diff to the user before applying anything.
 4. Audit concurrency: every non-matrix job carries a `resource_group`, matrix jobs carry none — see *Concurrency — resource groups*. Flag uncovered jobs, over-serialization, and same-artifact jobs in different groups.
-5. Ask the user whether they want renovate job(s) in the pipeline.
-6. Inventory every image the repo references (compose files and CI jobs) and ask which of them should automerge at every update type — see the Renovate section.
+5. Audit whether the expensive jobs (build, validate, deploy, artifact push) are gated by path filters and a chore bypass, and whether a chore commit still leaves a pipeline behind — see *Chore bypass and path filters*.
+6. Ask the user whether they want renovate job(s) in the pipeline.
+7. Inventory every image the repo references (compose files and CI jobs) and ask which of them should automerge at every update type — see the Renovate section.
 
 ## Rules
 
@@ -86,6 +87,83 @@ Group names should describe the shared thing (the artifact, tag, cache or host),
 
 - If a job/stage uses the legacy `only` (or `except`) keyword, refactor it to the modern `rules` layout (e.g. `rules:` with `- if:` conditions), carrying over the equivalent condition and showing the diff.
 - Recognize the current patterns as correct: a `when: never` exclusion (e.g. skipping scheduled pipelines), schedule-only jobs (`$CI_PIPELINE_SOURCE == "schedule"`), MR-pipeline triggers (`merge_request_event`, optionally combined with a source-branch regex like `/^renovate\//`), and path scoping with `changes:`. A `workflow: rules` block at the top governs which pipelines exist at all.
+
+### Chore bypass and path filters
+
+A push that changed no code must not build an artifact or deploy. Let a path
+filter decide that, not a commit message: `rules: changes:` is what actually
+detects "nothing relevant changed", the subject only declares it.
+
+- Gate every expensive job (build, compile, validate, deploy, artifact push)
+  with `rules: changes: paths:` listing the inputs that matter. A docs-only or
+  CI-only change is then green with no build.
+- A `chore` subject is the declared override: `$CI_COMMIT_TITLE =~ /^chore(\([^)]*\))?!?:/`.
+  Prefer `CI_COMMIT_TITLE` (the subject line) over `CI_COMMIT_MESSAGE` (the
+  whole message) for a leading-`chore` check; use `CI_COMMIT_MESSAGE` when the
+  marker may sit anywhere in the message.
+- On merge request pipelines `$CI_COMMIT_TITLE` is the **head commit's**
+  subject, not the MR title. A mixed MR (chore + code) must keep the `feat`/`fix`
+  commit at branch HEAD, or the bypass silently skips the build.
+- **Deploy jobs: the path rule goes above the chore rule.** Otherwise a renovate
+  `chore(deps)` image bump stops deploying:
+
+  ```yaml
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        paths: [docker-compose.yml, .gitlab-ci.yml]   # always deploys
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_TITLE =~ /^chore[(:]/
+      when: never                                      # chore never deploys
+    - if: $CI_COMMIT_BRANCH == "main"
+  ```
+
+- **Release branches ignore the chore marker**: their diff is everything since
+  the last release, so the head subject is accidental. Only the path rule
+  decides there, and install/release jobs are never skipped — a merge into a
+  release branch *is* the release.
+- **Keep a pipeline alive.** With *Pipelines must succeed* enabled, a pipeline
+  with no jobs blocks the merge and the MR hangs on "Checking pipeline status".
+  A chore commit must therefore still match at least one cheap job. Give the
+  guard two rules for the same title — one carrying the `changes:` filter, one
+  without it — so the job always exists and fails only on a violation:
+
+  ```yaml
+  chore-guard:
+    stage: .pre
+    rules:
+      - if: $CI_COMMIT_TITLE =~ /^chore(\([^)]*\))?!?:/
+        changes:
+          paths: ["esphome/**/*"]
+        variables:
+          GUARD_STRICT: "true"
+      - if: $CI_COMMIT_TITLE =~ /^chore(\([^)]*\))?!?:/
+      - when: never
+    script:
+      - |
+        if [ "$GUARD_STRICT" = "true" ]; then
+          echo "chore declares a neutral change, but this pipeline changes the guarded paths."
+          exit 1
+        fi
+        echo "chore commit, no guarded paths changed."
+  ```
+
+  Offer the guard as a diff; never add it unasked.
+- `[skip ci]` belongs to commits a tool or CI wrote back into the repo — the
+  `commit` skill owns that decision. Flag it on a human code commit as a smell.
+  It leaves an empty pipeline with status *Skipped*, which blocks a merge too
+  unless *Skipped pipelines are considered successful* is enabled.
+
+Audit checks:
+
+- a build, validate or deploy job with no `changes:` filter → flag: every push
+  builds it, even when nothing relevant changed;
+- a chore bypass without a guard → flag: the declaration is unchecked, propose
+  the guard;
+- a chore rule placed above the `changes:` rule on a deploy job → flag: renovate
+  bumps stop deploying;
+- a pipeline where a chore commit matches no job at all → flag: no pipeline is
+  created, which blocks a merge when *Pipelines must succeed* is enabled;
+- `[skip ci]` on a commit that changes code → flag.
 
 ### Renovate
 

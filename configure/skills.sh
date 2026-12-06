@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILLS_SRC="${SCRIPT_DIR}/skills.d"
-SKILLS_DST="${HOME}/.config/opencode/skills"
+SKILLS_DST="${HOME}/.agents/skills"
 
 if [ ! -d "${SKILLS_SRC}" ]; then
   echo "[skills] skipping: ${SKILLS_SRC} not found"
@@ -21,8 +21,8 @@ for skill_dir in "${SKILLS_SRC}"/*/; do
     continue
   fi
 
-  # Copy, never symlink. The installed tree under ~/.config/opencode/skills is
-  # what gets loaded as agent instructions, and it must not be able to change
+  # Copy, never symlink. The installed tree under ~/.agents/skills is what
+  # gets loaded as agent instructions, and it must not be able to change
   # through edits to a working tree (branch switch, an agent writing files, a
   # partial checkout). Symlinking is therefore a security regression, not an
   # optimisation - do not "improve" this. It also makes the rm -rf below safe:

@@ -23,7 +23,7 @@ Keep it; `check-secrets.sh` and `secrets.yaml` must use the same value.
 ## Rendering
 
 ```sh
-SKILL_DIR="${HOME}/.config/opencode/skills/esphome-repository"
+SKILL_DIR="${HOME}/.agents/skills/esphome-repository"
 target=/absolute/path/to/new-repo
 mkdir -p "$target"
 cp -R "${SKILL_DIR}/reference/templates/." "$target/"

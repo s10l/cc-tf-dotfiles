@@ -34,7 +34,7 @@ no local ESPHome, no Docker build and no Python.
 2. **Copy and render the templates.**
 
    ```sh
-   SKILL_DIR="${HOME}/.config/opencode/skills/esphome-repository"
+   SKILL_DIR="${HOME}/.agents/skills/esphome-repository"
    target=/absolute/path/to/new-repo
    mkdir -p "$target"
    cp -R "${SKILL_DIR}/reference/templates/." "$target/"

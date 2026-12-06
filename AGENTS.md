@@ -104,7 +104,7 @@ echo "[${tag}] installed ..."
 Skills are the main thing configured here. A skill is a directory under
 `configure/skills.d/` holding a `SKILL.md`; supporting files can live beside it
 in `reference/`. `configure/skills.sh` copies each one to
-`~/.config/opencode/skills/<name>/`, replacing what is there.
+`~/.agents/skills/<name>/`, replacing what is there.
 
 To add one: create `configure/skills.d/<name>/SKILL.md`, then run
 `bash configure/skills.sh`. Editing a skill in the repo has no effect until it
@@ -132,14 +132,21 @@ that changes remote state must say so and wait to be asked.
 
 ## Agent configuration is generated
 
-The module that configures the coding agent owns
-`~/.config/opencode/DOTFILES-AGENTS.md` and patches `opencode.json(c)`. That
-script is the source of truth; the deployed files are its output.
+Agent configuration is split by scope:
+
+- `configure/agents.sh` owns the canonical, agent-agnostic instructions file
+  `~/.agents/AGENTS.md`.
+- `configure/opencode.sh` owns OpenCode-specific wiring: it patches
+  `~/.config/opencode/opencode.json(c)` (instructions pointer to
+  `~/.agents/AGENTS.md`, permissions, provider/model defaults, MCP entries) and
+  is the source of truth for that config.
+
+The scripts are the source of truth; the deployed files are their output.
 
 - Never edit a deployed file to make a change stick — it is overwritten on the
   next run. Change the script.
 - Never read `opencode.json(c)`: it can hold provider API keys.
-- Keep merges additive. Before overwriting, the script compares everything
+- Keep merges additive. Before overwriting, `opencode.sh` compares everything
   except the keys it owns and refuses to write if anything else moved, so a
   hand-written config survives a bootstrap. Keep it that way.
 - Comments and trailing commas in `opencode.jsonc` do not survive a run — it

@@ -17,18 +17,19 @@ in `vps/vps-rapid-curie/playbook`; deployment:
 
 1. Resolve the private key:
    - In CI: the instance-level GitLab CI/CD variables `ARTIFACT_UPLOAD_KEY`
-     (private key, multiline), `ARTIFACT_UPLOAD_USER`, `ARTIFACT_UPLOAD_HOST`,
-     `ARTIFACT_UPLOAD_HOSTKEY`.
+     (private key), `ARTIFACT_UPLOAD_USER`, `ARTIFACT_UPLOAD_HOST`,
+     `ARTIFACT_UPLOAD_HOSTKEY`. KEY and HOSTKEY are file variables: the
+     variable holds a path, so read the content with `cat`.
    - On a workstation: ask the user where the key file lives — never guess and
      never read `~/.ssh` unprompted.
 2. Write the key to a 0600 file and pin the host key:
 
    ```sh
    mkdir -p ~/.ssh
-   printf '%s\n' "$ARTIFACT_UPLOAD_KEY" > ~/.ssh/artifact_upload   # CI
+   cat "$ARTIFACT_UPLOAD_KEY" > ~/.ssh/artifact_upload     # CI: file variable
    # workstation: cp <keyfile> ~/.ssh/artifact_upload
    chmod 600 ~/.ssh/artifact_upload
-   printf '%s\n' "$ARTIFACT_UPLOAD_HOSTKEY" >> ~/.ssh/known_hosts
+   cat "$ARTIFACT_UPLOAD_HOSTKEY" >> ~/.ssh/known_hosts    # CI: file variable
    ```
 
 3. Upload under the served root — one directory per project, flat in the UI.

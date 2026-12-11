@@ -1,8 +1,3 @@
----
-name: artifact-upload
-description: Upload files (build artifacts, binaries, archives) to the lab artifact server at artifacts.stefanbickel.com (vps-rapid-curie) via scp as the restricted artifact-upload user — SFTP-only, chrooted to the data directory, no shell, no host access. Use when a GitLab pipeline or a workstation needs to publish artifacts for the lab to browse, or when someone asks how to get a file onto the artifact server.
----
-
 # Artifact upload
 
 The artifact server (`https://artifacts.stefanbickel.com`, vps-rapid-curie) is
@@ -13,41 +8,62 @@ area is the served `data/` directory. Host config: the `artifact-upload` role
 in `vps/vps-rapid-curie/playbook`; deployment:
 `vps/vps-rapid-curie/artifact-server` (README section *Upload*).
 
+**The upload itself never runs here.** It is a step in a GitLab pipeline:
+write the `upload-artifacts` job, let the pipeline run it, verify through the
+UI. Never scp/sftp from a workstation and never handle the private key.
+
 ## What I do
 
-1. Resolve the private key:
-   - In CI: the instance-level GitLab CI/CD variables `ARTIFACT_UPLOAD_KEY`
-     (private key), `ARTIFACT_UPLOAD_USER`, `ARTIFACT_UPLOAD_HOST`,
-     `ARTIFACT_UPLOAD_HOSTKEY`. KEY and HOSTKEY are file variables: the
-     variable holds a path, so read the content with `cat`.
-   - On a workstation: ask the user where the key file lives — never guess and
-     never read `~/.ssh` unprompted.
-2. Write the key to a 0600 file and pin the host key:
+1. Credentials — already set up, nothing to register. Four instance-level
+   GitLab CI/CD variables (Admin Area → Settings → CI/CD → Variables):
 
-   ```sh
-   mkdir -p ~/.ssh
-   cat "$ARTIFACT_UPLOAD_KEY" > ~/.ssh/artifact_upload     # CI: file variable
-   # workstation: cp <keyfile> ~/.ssh/artifact_upload
-   chmod 600 ~/.ssh/artifact_upload
-   cat "$ARTIFACT_UPLOAD_HOSTKEY" >> ~/.ssh/known_hosts    # CI: file variable
+   | Variable | Type | Content |
+   | --- | --- | --- |
+   | `ARTIFACT_UPLOAD_USER` | env_var | `artifact-upload` |
+   | `ARTIFACT_UPLOAD_HOST` | env_var | artifact-server host |
+   | `ARTIFACT_UPLOAD_KEY` | file | private SSH key |
+   | `ARTIFACT_UPLOAD_HOSTKEY` | file | known_hosts line (same as `HOSTKEY_VPS_RAPID_CURIE`) |
+
+   KEY and HOSTKEY are file variables: inside a job the variable holds the
+   path to a temporary file, so read the content with `cat`.
+
+2. Add the `upload-artifacts` job to the repo's pipeline — release stage,
+   `needs:` the build jobs that produce the artifacts, `rules:` where the
+   artifacts should land (main branch or release tags):
+
+   ```yaml
+   upload-artifacts:
+     stage: release
+     image: alpine:3.25
+     needs: [<build jobs>]
+     before_script:
+       - apk add --no-cache openssh-client
+     script:
+       - mkdir -p ~/.ssh
+       - cat "$ARTIFACT_UPLOAD_KEY" > ~/.ssh/artifact_upload
+       - chmod 600 ~/.ssh/artifact_upload
+       - cat "$ARTIFACT_UPLOAD_HOSTKEY" >> ~/.ssh/known_hosts
+       # data/ is the served root and always exists; mkdir works one level at
+       # a time and fails when a directory already exists — that is expected
+       # on re-runs and non-fatal.
+       - |
+         printf 'mkdir data/<project>\nmkdir data/<project>/%s\n' "$(date +%F)" |
+           sftp -i ~/.ssh/artifact_upload "$ARTIFACT_UPLOAD_USER@$ARTIFACT_UPLOAD_HOST" || true
+       - scp -r -i ~/.ssh/artifact_upload <artifacts-dir>/ \
+           "$ARTIFACT_UPLOAD_USER@$ARTIFACT_UPLOAD_HOST:data/<project>/$(date +%F)/"
+     rules:
+       - if: $CI_COMMIT_BRANCH == "main"
    ```
 
-3. Upload under the served root — one directory per project, flat in the UI.
-   The `data/` prefix is required: the chroot root is root-owned and not
-   writable.
+   `scp -r` fills an existing remote directory; the `data/` prefix is
+   required — the chroot root is root-owned and not writable. One directory
+   per project, artifacts in a per-day date folder, files flat inside.
 
-   ```sh
-   scp -r -i ~/.ssh/artifact_upload build-stuff/ \
-     "$ARTIFACT_UPLOAD_USER@$ARTIFACT_UPLOAD_HOST:data/projektname/"
-   ```
+3. Land the job (MR, per repo convention) and let the pipeline run; a
+   release-tag pipeline uploads the release artifacts.
 
-   `scp -r` creates the project directory remotely (via SFTP mkdir); plain
-   `scp` adds files to an existing directory.
-4. Verify — list remotely, or open the UI (Authelia-protected):
-
-   ```sh
-   sftp -i ~/.ssh/artifact_upload "$ARTIFACT_UPLOAD_USER@$ARTIFACT_UPLOAD_HOST" <<< "ls -R data/projektname"
-   ```
+4. Verify through the UI (Authelia-protected). The agent holds no key, so
+   there is no remote `ls` — ask the user to confirm if needed.
 
 ## When to use me
 
@@ -57,16 +73,19 @@ in `vps/vps-rapid-curie/playbook`; deployment:
 
 ## Rules
 
+- The upload is a pipeline step — never run scp/sftp yourself, and never
+  resolve, read or print the private key outside a CI job.
 - Never print, commit or log the private key. Public keys live in the
   playbook role's `vars/main.yml` (public keys are not secrets); the private
-  key lives in `ARTIFACT_UPLOAD_KEY` or with the key owner.
-- Uploads go under `data/<project>/` only — nothing else in the chroot is
-  writable.
+  key lives in the instance-level CI/CD variable `ARTIFACT_UPLOAD_KEY`.
+- Uploads go under `data/<project>/<date>/` only — nothing else in the chroot
+  is writable.
 - Do not pass `scp -O`: the server speaks SFTP only (`internal-sftp`), so a
   modern scp client (OpenSSH ≥ 9.0, the default) is required.
 - Do not try to run remote commands (`ssh user@host 'cmd'`): there is no
   shell, only SFTP.
 - Deleting or overwriting existing artifacts is possible (the user owns
-  `data/`) — never do it unasked.
+  `data/`) — never do it unasked; a CI re-upload into the same day's folder
+  overwriting that day's files is expected.
 - Server-side changes go through the playbook role and the deploy repo, never
   by hand-editing the host.

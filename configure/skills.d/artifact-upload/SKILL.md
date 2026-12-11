@@ -49,8 +49,8 @@ UI. Never scp/sftp from a workstation and never handle the private key.
        - |
          printf 'mkdir data/<project>\nmkdir data/<project>/%s\n' "$(date +%F)" |
            sftp -i ~/.ssh/artifact_upload "$ARTIFACT_UPLOAD_USER@$ARTIFACT_UPLOAD_HOST" || true
-       - scp -r -i ~/.ssh/artifact_upload <artifacts-dir>/ \
-           "$ARTIFACT_UPLOAD_USER@$ARTIFACT_UPLOAD_HOST:data/<project>/$(date +%F)/"
+       # One line on purpose — see the folding rule below.
+       - scp -r -i ~/.ssh/artifact_upload <artifacts-dir>/ "$ARTIFACT_UPLOAD_USER@$ARTIFACT_UPLOAD_HOST:data/<project>/$(date +%F)/"
      rules:
        - if: $CI_COMMIT_BRANCH == "main"
    ```
@@ -73,6 +73,11 @@ UI. Never scp/sftp from a workstation and never handle the private key.
 
 ## Rules
 
+- **Never write a backslash line continuation in a plain YAML scalar**: YAML
+  folds the newline into a space, so `\` + newline becomes `\ ` — an escaped
+  space that corrupts the next argument. This is what broke the first upload:
+  the remote username arrived as `" artifact-upload"` (leading space) and
+  sshd answered `Invalid user`. Use one line or a `|` block scalar.
 - The upload is a pipeline step — never run scp/sftp yourself, and never
   resolve, read or print the private key outside a CI job.
 - Never print, commit or log the private key. Public keys live in the

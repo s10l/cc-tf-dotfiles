@@ -28,6 +28,18 @@ cat > "${AGENTS_FILE}" << 'EOF'
   - `opencode.json.bak`, `opencode.jsonc.bak` (copies of the above)
   - any other config or credential files
 
+# Delegation Rules
+
+- Every task must be executed by a subagent — without exception. The main
+  agent only plans, asks the user, and reports the result; it never reads
+  files, runs commands, or edits anything itself.
+- Keep changes as small as possible, but make each one a single cohesive
+  unit — minimal, yet complete.
+- Do not delegate everything as one lump or serially. Anything that can be
+  done independently or simultaneously must run in parallel via subagents.
+- Never run more than 3 subagents at the same time. Queue further work
+  instead of launching more in parallel.
+
 # Environment Notes
 
 - The skills under `~/.agents/skills/` are generated output: a dotfiles

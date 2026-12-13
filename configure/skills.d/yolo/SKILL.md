@@ -1,6 +1,6 @@
 ---
 name: yolo
-description: Opt-in autonomous delivery mode. Use ONLY when the user explicitly enables it ("yolo", "yolo mode", "go yolo"). When active, commits, pushes and merges happen without approval, CI pipelines are monitored and fixed, images are published to the registry, source and deploy repos are driven through to deployment, anything exposed or state-changing is protected with Authelia, DNS is checked but never changed, and work is delegated to small subagent tasks - never more than two at a time.
+description: Opt-in autonomous delivery mode. Use ONLY when the user explicitly enables it ("yolo", "yolo mode", "go yolo"). When active, commits, pushes and merges happen without approval, CI pipelines are monitored and fixed, images are published to the registry, source and deploy repos are driven through to deployment, anything exposed or state-changing is protected with Authelia, DNS is checked but never changed, all work happens in dedicated git worktrees, and tasks are delegated to subagents - never more than two at a time.
 ---
 
 # Yolo
@@ -40,21 +40,28 @@ does not replace them:
    change in one repo, one pipeline to watch, one router to protect. Write
    the plan down as a short list before executing it.
 
-2. **Delegate to subagents.** Spawn one subagent per subtask. Never run more
+2. **Work in a worktree.** Never do git work in the user's main checkout:
+   parallel subagents and the user's own edits would otherwise fight over
+   one working tree. Create a dedicated worktree per repo the task touches
+   (`git worktree add <path> -b <branch>`), and run every edit, commit and
+   push inside it. If the session is already inside a worktree, stay there -
+   do not stack another worktree on top of it.
+
+3. **Delegate to subagents.** Spawn one subagent per subtask. Never run more
    than **two subagents at the same time** - this is stricter than the global
    delegation rule (three); under yolo the limit is two. Queue everything
-   else. Each subagent gets the full context it needs: repo path, branch, the
-   parent task, and the fact that yolo is active, so it may commit, push and
-   merge without asking. A subagent that touches a web-exposed surface must
-   know the Authelia gate (step 8) before it starts.
+   else. Each subagent gets the full context it needs: repo path, worktree
+   path, branch, the parent task, and the fact that yolo is active, so it may
+   commit, push and merge without asking. A subagent that touches a
+   web-exposed surface must know the Authelia gate (step 9) before it starts.
 
-3. **Commit and push without approval.** The approval gate of the `commit`
+4. **Commit and push without approval.** The approval gate of the `commit`
    and `push` skills is lifted: classify the change with the `commit` skill's
    rules, commit, push. Everything else in those skills still applies -
    conventional commits without scope, no `[skip ci]` on code changes, no
    secrets in commit messages, no force-pushed markers, merge-gate warnings.
 
-4. **Merge automatically.** For repos that work through merge requests: push
+5. **Merge automatically.** For repos that work through merge requests: push
    the branch, open the MR, enable automerge, and let it merge when green:
 
    ```sh
@@ -66,7 +73,7 @@ does not replace them:
    `head_pipeline.status` is `success` and `detailed_merge_status` is
    `mergeable` (see `glmr` for the field shapes).
 
-5. **Drive the deploy repo too.** When the task touches a source repo and a
+6. **Drive the deploy repo too.** When the task touches a source repo and a
    deploy repo (compose files, deploy jobs, image tags, config the deploy
    consumes): drive both. Bump the tag or config in the deploy repo, commit,
    push, merge there as well - the deployment then happens through the deploy
@@ -74,13 +81,13 @@ does not replace them:
    leave the source merged while the deploy repo still points at the old
    artifact.
 
-6. **Publish to the registry.** Building and pushing the image is part of the
+7. **Publish to the registry.** Building and pushing the image is part of the
    flow. Pick the sandbox context per architecture with the `docker` skill -
    its context and architecture rules are unchanged under yolo; only the
    "never push unless asked" gate is lifted. Credentials are used
    transparently by the tooling, never read or printed.
 
-7. **Watch the CI pipeline.** After every push, monitor the pipeline until it
+8. **Watch the CI pipeline.** After every push, monitor the pipeline until it
    finishes:
 
    ```sh
@@ -95,7 +102,7 @@ does not replace them:
    failure. After the third, stop and report what failed and what was tried -
    never loop forever, never skip the pipeline to make yolo "pass".
 
-8. **Protect anything exposed.** Before the flow is done, classify the
+9. **Protect anything exposed.** Before the flow is done, classify the
    result. If it controls something, changes settings, or exposes an endpoint
    or dashboard, it **must** sit behind Authelia: use the `traefik` and
    `authelia` skills, add `authelia@docker` to the HTTPS router, never to the
@@ -103,12 +110,12 @@ does not replace them:
    unprotected - protect it or do not ship it. Purely static or read-only
    output needs no Authelia, but say so explicitly in the report.
 
-9. **DNS: check, never change.** Verifying that a record resolves
+10. **DNS: check, never change.** Verifying that a record resolves
    (`dig +short <host>`, `getent hosts <host>`) is part of verifying a
    deployment. Changing a record, a zone file or a provider API is never part
    of yolo - report what is missing and let the user change it.
 
-10. **Report.** When the flow is done (or stops after three failed fix
+11. **Report.** When the flow is done (or stops after three failed fix
     attempts), report: the plan, what each subagent did, what was
     committed/pushed/merged (repo + MR link), the pipeline outcome, what was
     deployed, and the Authelia decision per exposed surface.
@@ -126,6 +133,10 @@ rules in this skill apply.
 
 - **Yolo is opt-in.** Never activate it yourself, never assume it. One
   explicit user sentence, or nothing.
+- **Work in worktrees.** Every yolo task runs in a dedicated git worktree,
+  one per repo it touches - never in the user's main checkout. That is what
+  keeps parallel subagents and the user's own work from conflicting. If the
+  session is already on a worktree, stay there instead of creating another.
 - **Only the approval gates are lifted.** The `commit` and `push` skills
   still own the subject, the CI-marker decision and the merge-gate rules;
   yolo removes "ask the user first", not correctness.

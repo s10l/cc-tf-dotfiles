@@ -38,8 +38,9 @@ does not replace them:
 
 1. **Plan and decompose.** Turn the task into small, single-purpose
    subtasks. Each subtask is one unit of work with a clear done-state: a
-   change in one repo, one pipeline to watch, one router to protect. Write
-   the plan down as a short list before executing it.
+   change in one repo (code and its documentation), one pipeline to watch,
+   one router to protect. Write the plan down as a short list before
+   executing it.
 
 2. **Work in a worktree.** Never do git work in the user's main checkout:
    parallel subagents and the user's own edits would otherwise fight over
@@ -53,8 +54,11 @@ does not replace them:
    delegation rule (three); under yolo the limit is two. Queue everything
    else. Each subagent gets the full context it needs: repo path, worktree
    path, branch, the parent task, and the fact that yolo is active, so it may
-   commit, push and merge without asking. A subagent that touches a
-   web-exposed surface must know the Authelia gate (step 9) before it starts.
+   commit, push and merge without asking. A subtask's done-state includes
+   documentation: if the repo documents the changed area (README, `docs/`,
+   CHANGELOG, AGENTS.md, SKILL.md), the subagent updates it as part of the
+   change, not as a follow-up. A subagent that touches a web-exposed surface
+   must know the Authelia gate (step 9) before it starts.
 
 4. **Commit and push without approval.** The approval gate of the `commit`
    and `push` skills is lifted: classify the change with the `commit` skill's
@@ -162,6 +166,15 @@ rules in this skill apply.
 - **Security guards are never weakened.** `TRAEFIK_ADMIN`, `CERT_LINEAGES`,
   the shared `resource_group`, preflight checks: yolo does not relax any of
   them to get a pipeline green.
+- **Contribute to documentation where it is customary.** A change is not
+  done until the repo's own documentation reflects it. Before committing,
+  check what the repo maintains - README.md, `docs/`, CHANGELOG, AGENTS.md,
+  SKILL.md, docstrings - and update the parts your change invalidates, in
+  the same commit. Follow the repo's existing convention and level of
+  detail; do not invent documentation structures it does not use, and do not
+  pad a repo that does not document. A repo with no documentation convention
+  needs no new docs - but one that documents its behavior, config or usage
+  must not be left describing the old state.
 - **Yolo ends with the user.** "yolo off" or an explicit stop ends the mode
   immediately; back to the normal approval gates from that point on.
 

@@ -1,6 +1,6 @@
 ---
 name: inventory
-description: Build and query a local checkout inventory (~/.agents/inventory.md) - detect group/repo layout under a base directory, identify GitHub/GitLab ownership with gh/glab, and record per-repo purpose, artifacts, and deploy targets as grep-friendly one-line JSONL records. Use when locating related repos or creating/updating/looking up the inventory.
+description: Build and query a local checkout inventory (~/.agents/inventory.md) - detect group/repo layout under a base directory, identify GitHub/GitLab ownership with gh/glab, and record per-repo purpose, artifacts, and deploy targets as grep-friendly one-line JSONL records. Use when locating related repos or creating/updating/looking up the inventory, or when a task touches deployment (compose files, image tags, host deploys) and a source/deploy repo must be located across many checkouts - e.g. under yolo/push workflows.
 ---
 
 ## What I do
@@ -32,6 +32,8 @@ The "base directory" is the local folder that contains checked-out repos/groups.
    - `desc`: one short sentence. Prefer host description, else README/manifests (`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`, compose, chart) — summarize only what is evidenced.
    - `artifacts`: concrete outputs evidenced by the repo (examples: `docker-image`, `binary`, `npm-package`, `helm-chart`, `terraform-module`, `esphome-firmware`, `shell-scripts`, `agent-skills`, `docs`, `none`). Do not guess.
    - `deploys`: evidence-based deploy/run targets (examples: `registry:ghcr`, `registry:gitlab`, `server:<name>`, `k8s:<cluster/ns>`, `device:<name>`, `local:$HOME`, `none`). Look for compose/deploy CI/helm/terraform/esphome/installer evidence. Do not guess; use `["unknown"]` only when there is a deploy signal but the target cannot be identified.
+   - `role`: one primary purpose - `source` (builds an artifact other repos deploy), `deploy` (composes/runs an existing artifact on a host), `tooling`, `library`, or `infra`. Evidence-based from artifacts + deploys + groups; never guess.
+   - `source_repo` (deploy records only): canonical `path` of the first-party source repo this deploy repo deploys. Evidence: an image reference in compose/CI (`registry.../<name>`) or an explicit `desc`. Omit (or `"none"`) for third-party deploys (traefik, authelia, nextcloud) - there is no first-party source. Never guess.
 5. Build the inventory content (see "Output format notes") with the header and one JSON object per repo, sorted by `path`.
 6. Show a summary (count, base, detected pattern, sample lines) and ask for confirmation, then write `~/.agents/inventory.md` (create `~/.agents/` first: `mkdir -p ~/.agents`).
 
@@ -42,14 +44,14 @@ The "base directory" is the local folder that contains checked-out repos/groups.
 3. Rescan the base directory as in "Create" (steps 2-4).
 4. Reconcile by `path` (the canonical key):
    - New repo: add a record.
-   - Existing repo, still checked out: refresh fields when evidence changed (remote/path/desc/artifacts/deploys/groups/host/vcs); keep stable, still-accurate fields unchanged.
+   - Existing repo, still checked out: refresh fields when evidence changed (remote/path/desc/artifacts/deploys/role/source_repo/groups/host/vcs); keep stable, still-accurate fields unchanged. Bring the file to the current format (jsonl-v2): if the header says jsonl-v1, bump it and backfill `role` and `source_repo` for every record where evidence exists.
    - Existing repo, missing from disk: keep the record, set `status` to `"not-checked-out"`, and keep its `remote` (and `path`) so the URL/location where it lives is preserved. Do not silently drop it. Only remove a record if the user explicitly asks to prune.
 5. Show a short diff/summary (added/updated/marked not-checked-out/unchanged) and ask for confirmation, then write `~/.agents/inventory.md`.
 
 ### 3) Lookup the inventory
 
 1. Resolve the inventory file (`~/.agents/inventory.md`; if the user pointed to a base, also check `<base>/inventory.md` only if the global file is absent, but prefer the global file).
-2. Do not read the whole file when a grep is enough. Use `rg` (or `grep`) to find matching lines, then inspect only the matched lines.
+2. Do not read the whole file when a grep is enough. Use `rg` (or `grep`) to find matching lines, then inspect only the matched lines. Never pipe the query through `head`/`tail` to see a "sample": truncation hides records silently (a real failure: `head -10` hid the only deploy record because every record contains the `deploys` key). Count first (`rg -c`) or take the full match list, and refine the pattern (field-scoped) instead of cutting the output.
 3. Useful patterns (absolute path shown; quote the pattern):
    - by repo name: `rg -n '"repo":"cc-tf-dotfiles"' ~/.agents/inventory.md`
    - by canonical path/host: `rg -n '"path":"github.com/s10l/' ~/.agents/inventory.md`
@@ -59,6 +61,17 @@ The "base directory" is the local folder that contains checked-out repos/groups.
    - by artifact: `rg -n '"artifacts":\[.*(docker-image|esphome-firmware|helm-chart)"' ~/.agents/inventory.md`
    - by keyword (desc/path): `rg -n -i 'traefik|certificate' ~/.agents/inventory.md`
    - not checked out: `rg -n '"status":"not-checked-out"' ~/.agents/inventory.md`
+   Intent recipes (question -> query); prefer these over free-text:
+   - "which repo deploys X / where is the deploy repo to X?" - by short name (returns source AND deploy only when the short names coincide):
+     `rg -n '"repo":"chocolatery"' ~/.agents/inventory.md`
+   - ...name-independent, once `source_repo` is populated:
+     `rg -n '"source_repo":"gitlab.stefanbickel.com/apps/chocolatery"' ~/.agents/inventory.md`
+   - "what runs on host Y?":
+     `rg -n '"deploys":\[.*"server:vps-rapid-curie"' ~/.agents/inventory.md`
+   - "which hit is the deploy repo?" (compose-stack signature):
+     `rg -n '"repo":"chocolatery"' ~/.agents/inventory.md | rg '"compose-stack"'`
+   - "all deploy repos" (once `role` is populated):
+     `rg -n '"role":"deploy"' ~/.agents/inventory.md`
 4. To read one matched record, use the line number: `sed -n '<line>p' ~/.agents/inventory.md`.
 5. If `jq` is available and structured filtering helps, you may use it, but do not depend on it: `jq -R 'fromjson? | select(.vcs=="gitlab")' ~/.agents/inventory.md`.
 6. Answer with the matching repo(s) and the fields relevant to the user's question (path, desc, artifacts, deploys, remote/status).
@@ -79,6 +92,10 @@ Use this when the user wants to build, refresh, or search a local inventory of t
 - `desc`, `artifacts`, and `deploys` must be evidence-based (README, manifests, Dockerfile/compose, CI, Makefile, Helm/Terraform/ESPHome/install scripts). When unknown, say so (`"unknown"`/`[]`/`"none"` as appropriate) — never invent deploy targets or artifacts.
 - On update, never silently drop missing repos. Mark them `"status":"not-checked-out"` and keep `remote`/`path` so the record still points to where the repo lives.
 - The inventory may contain private repo names/paths; handle it as local user data and do not copy it into other repos.
+- Prefer field-scoped patterns (`"repo":"X"`, `"path":"…"`, `"deploys":[…`, `"source_repo":"…"`) over free-text across the whole line. Free-text `deploy` matches every record via the `deploys` key - it selects nothing.
+- Never pipe an inventory query through `head`/`tail` to see a "sample" - truncation hides records silently. Get the count (`rg -c`) or the full match list first, then refine the pattern instead of cutting the output.
+- Never conclude a repo or deploy repo is missing from a directory listing (`ls <dir>`). The inventory is the map of checkouts; checkouts are scattered under the base (source under `<base>/apps/…`, deploy repos under `<base>/vps/<host>/…`). Query the inventory, do not infer from the filesystem.
+- When a lookup may return many records, or when invoked from an automated flow (e.g. yolo), run it in a subagent and return only the distilled fields needed (path, repo, role, deploys, remote) - never dump raw JSONL into the conversation.
 
 ## Output format notes
 
@@ -87,11 +104,11 @@ The inventory file is `~/.agents/inventory.md`. It starts with a small header, t
 ```md
 # Inventory
 <!-- inventory-base: /absolute/path/to/checkouts -->
-<!-- inventory-format: jsonl-v1; one JSON object per line; key=path -->
+<!-- inventory-format: jsonl-v2; one JSON object per line; key=path -->
 
-{"path":"github.com/s10l/cc-tf-dotfiles","host":"github.com","vcs":"github","groups":["s10l"],"repo":"cc-tf-dotfiles","remote":"git@github.com:s10l/cc-tf-dotfiles.git","desc":"Dotfiles for a dev workstation; bootstraps $HOME config and agent skills.","artifacts":["shell-scripts","agent-skills"],"deploys":["local:$HOME"],"status":"active"}
-{"path":"gitlab.example.com/infra/traefik","host":"gitlab.example.com","vcs":"gitlab","groups":["infra"],"repo":"traefik","remote":"ssh://git@gitlab.example.com/infra/traefik.git","desc":"Traefik edge for the infra group.","artifacts":["docker-image","compose-stack"],"deploys":["server:edge-vps"],"status":"active"}
-{"path":"github.com/acme/old-service","host":"github.com","vcs":"github","groups":["acme"],"repo":"old-service","remote":"https://github.com/acme/old-service.git","desc":"Legacy service.","artifacts":["docker-image"],"deploys":["server:prod-1"],"status":"not-checked-out"}
+{"path":"github.com/s10l/cc-tf-dotfiles","host":"github.com","vcs":"github","groups":["s10l"],"repo":"cc-tf-dotfiles","role":"tooling","remote":"git@github.com:s10l/cc-tf-dotfiles.git","desc":"Dotfiles for a dev workstation; bootstraps $HOME config and agent skills.","artifacts":["shell-scripts","agent-skills"],"deploys":["local:$HOME"],"status":"active"}
+{"path":"gitlab.example.com/infra/traefik","host":"gitlab.example.com","vcs":"gitlab","groups":["infra"],"repo":"traefik","role":"deploy","remote":"ssh://git@gitlab.example.com/infra/traefik.git","desc":"Traefik edge for the infra group.","artifacts":["docker-image","compose-stack"],"deploys":["server:edge-vps"],"source_repo":"none","status":"active"}
+{"path":"github.com/acme/old-service","host":"github.com","vcs":"github","groups":["acme"],"repo":"old-service","role":"source","remote":"https://github.com/acme/old-service.git","desc":"Legacy service.","artifacts":["docker-image"],"deploys":["server:prod-1"],"status":"not-checked-out"}
 ```
 
 ### Line pattern (schema)
@@ -103,10 +120,12 @@ The inventory file is `~/.agents/inventory.md`. It starts with a small header, t
   - `vcs` (string): `github` | `gitlab` | `git`.
   - `groups` (array of strings): parent groups/owners, outer -> inner.
   - `repo` (string): repository name.
+  - `role` (string): `source` | `deploy` | `tooling` | `library` | `infra` - the record's primary purpose, evidence-based.
   - `remote` (string): clone/fetch URL where the repo lives (empty string only if truly unknown).
   - `desc` (string): one short sentence, evidenced.
   - `artifacts` (array of strings): what it builds/produces (`docker-image`, `binary`, `npm-package`, `helm-chart`, `terraform-module`, `esphome-firmware`, `shell-scripts`, `docs`, `none`, ...).
   - `deploys` (array of strings): where it deploys/runs as `kind:name` (`registry:<name>`, `server:<name>`, `k8s:<cluster/ns>`, `device:<name>`, `local:<path>`, `none`).
+  - `source_repo` (string, deploy records only): canonical `path` of the first-party source repo this deploy repo deploys. Omit (or `"none"`) for third-party deploys - no first-party source. Never guess.
   - `status` (string): `active` | `not-checked-out`.
 - Keep values grep-friendly (lowercase/kebab-case tokens where practical). Do not put secrets in any field.
 - When a repo is not checked out locally, keep the line, set `"status":"not-checked-out"`, and retain `remote` so the repo can still be located.

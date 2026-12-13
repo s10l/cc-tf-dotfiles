@@ -22,6 +22,7 @@ does not replace them:
 | Pipeline reading | `glverify`, `glmr` | unchanged, plus automatic follow-up |
 | Docker build / registry | `docker` | push gate lifted, context rules unchanged |
 | Web exposure | `traefik`, `authelia` | unchanged, plus the Authelia gate below |
+| Locate source/deploy repos | `inventory` | field-scoped query (`source_repo`/`repo`/`deploys`), run in a subagent, never a directory listing |
 
 ## Activation
 
@@ -75,11 +76,14 @@ does not replace them:
 
 6. **Drive the deploy repo too.** When the task touches a source repo and a
    deploy repo (compose files, deploy jobs, image tags, config the deploy
-   consumes): drive both. Bump the tag or config in the deploy repo, commit,
-   push, merge there as well - the deployment then happens through the deploy
-   repo's pipeline, and you are responsible for it reaching the host. Never
-   leave the source merged while the deploy repo still points at the old
-   artifact.
+   consumes): locate the deploy repo first via the `inventory` skill - a
+   field-scoped query (`"source_repo"`/`"repo"`/`"deploys"`), run in a
+   subagent that returns only the deploy repo's path and remote, never a
+   directory listing and never raw JSONL. Then drive both: bump the tag or
+   config in the deploy repo, commit, push, merge there as well - the
+   deployment then happens through the deploy repo's pipeline, and you are
+   responsible for it reaching the host. Never leave the source merged while
+   the deploy repo still points at the old artifact.
 
 7. **Publish to the registry.** Building and pushing the image is part of the
    flow. Pick the sandbox context per architecture with the `docker` skill -

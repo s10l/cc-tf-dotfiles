@@ -82,6 +82,9 @@ skill uses this to pick its message; it does not replace it.
 - Never put a secret, token or host credential in a commit message.
 - This skill decides the subject and creates the commit. It does not push — if
   the changes should reach the remote, the `push` skill is the one to use.
+- When the `yolo` skill is active, the approval gate in step 6 is lifted:
+  commit without asking. The subject and CI-marker rules above still apply.
+  See `yolo`.
 
 ## Output format notes
 

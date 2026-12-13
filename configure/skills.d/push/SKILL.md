@@ -18,6 +18,9 @@ Use this when the user wants to commit **and** push their changes. To only decid
 
 - Always confirm the commit message with the user before committing
 - Only commit if the user approves the message
+- When the `yolo` skill is active, the two confirmation rules above are
+  lifted: commit and push without asking. The subject rules and the
+  `-o ci.skip` rules still apply. See `yolo`.
 - If there are no staged or unstaged changes, do nothing
 - Keep the description concise and imperative
 - Never include a scope (parentheses) in the commit message

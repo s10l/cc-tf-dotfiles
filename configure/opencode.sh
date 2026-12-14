@@ -333,9 +333,6 @@ fi
 #   . lib/common.sh; key="$(fetch_secret omlx /ai-api-keys x)"
 #   curl -s -H "Authorization: Bearer $key" http://127.0.0.1:11433/v1/models \
 #     | jq -r '.data[] | [.id, .max_model_len] | @tsv'
-# The 384k context is exposed as a separate model entry (same upstream modelID)
-# so it is selectable as its own compaction budget (variants are not retained as
-# a root default in v2).
 TMPFILE=$(mktemp)
 jq --arg omlx_key "${OMLX_API_KEY}" --argjson omlx '{
   "name": "oMLX",
@@ -344,16 +341,6 @@ jq --arg omlx_key "${OMLX_API_KEY}" --argjson omlx '{
     "baseURL": "http://localhost:11433/v1"
   },
   "models": {
-    "Qwen4-35B-A3B-oQ4e-mtp": {
-      "modelID": "Qwen4-35B-A3B-oQ4e-mtp",
-      "name": "Qwen4-35B-A3B-oQ4e-mtp",
-      "limit": { "context": 262144, "output": 32768 }
-    },
-    "Qwen4-35B-A3B-oQ4e-mtp-384k": {
-      "modelID": "Qwen4-35B-A3B-oQ4e-mtp",
-      "name": "Qwen4-35B-A3B-oQ4e-mtp | 384k",
-      "limit": { "context": 393216, "output": 32768 }
-    },
     "Qwen3.8-27B-oQ4e-mtp": {
       "modelID": "Qwen3.8-27B-oQ4e-mtp",
       "name": "Qwen3.8-27B-oQ4e-mtp",
@@ -415,20 +402,24 @@ fi
 rm -f "${SERVED_FILE}" "${BEFORE_FILE}"
 
 # Wonka provider (v2 shape, OpenAI-compatible). baseURL and apiKey come from
-# Infisical (/ai-api-keys: wonka_url, wonka) and are never printed. 5 model
-# entries expose the same upstream modelID with different context limits so the
-# selected entry controls OpenCode compaction budget (not the engine).
+# Infisical (/ai-api-keys: wonka_url, wonka) and are never printed. 8 model
+# entries expose two upstream modelIDs (Qwen4-35B-A3B and its 5.2-bit QAT
+# build), each with 64k/128k/256k/384k context limits, so the selected entry
+# controls OpenCode compaction budget (not the engine).
 TMPFILE=$(mktemp)
 jq --arg wonka_key "${WONKA_API_KEY}" --arg wonka_url "${WONKA_URL}" --argjson wonka '{
   "name": "Wonka",
   "package": "@ai-sdk/openai-compatible",
   "settings": {},
   "models": {
-    "qwen35-64k":  { "modelID": "Qwen4-35B-A3B-oQ4e-mtp", "name": "Wonka | Qwen4-35B-A3B-oQ4e-mtp | 64k",  "limit": { "context": 65536,  "output": 32768 } },
-    "qwen35-128k": { "modelID": "Qwen4-35B-A3B-oQ4e-mtp", "name": "Wonka | Qwen4-35B-A3B-oQ4e-mtp | 128k", "limit": { "context": 131072, "output": 32768 } },
-    "qwen35-256k": { "modelID": "Qwen4-35B-A3B-oQ4e-mtp", "name": "Wonka | Qwen4-35B-A3B-oQ4e-mtp | 256k", "limit": { "context": 262144, "output": 32768 } },
-    "qwen35-384k": { "modelID": "Qwen4-35B-A3B-oQ4e-mtp", "name": "Wonka | Qwen4-35B-A3B-oQ4e-mtp | 384k", "limit": { "context": 393216, "output": 32768 } },
-    "qwen35-512k": { "modelID": "Qwen4-35B-A3B-oQ4e-mtp", "name": "Wonka | Qwen4-35B-A3B-oQ4e-mtp | 512k", "limit": { "context": 524288, "output": 32768 } }
+    "qwen4-35b-a3b-64k":      { "modelID": "Qwen4-35B-A3B",            "name": "Wonka | Qwen4-35B-A3B | 64k",             "limit": { "context": 65536,  "output": 32768 } },
+    "qwen4-35b-a3b-128k":     { "modelID": "Qwen4-35B-A3B",            "name": "Wonka | Qwen4-35B-A3B | 128k",            "limit": { "context": 131072, "output": 32768 } },
+    "qwen4-35b-a3b-256k":     { "modelID": "Qwen4-35B-A3B",            "name": "Wonka | Qwen4-35B-A3B | 256k",            "limit": { "context": 262144, "output": 32768 } },
+    "qwen4-35b-a3b-384k":     { "modelID": "Qwen4-35B-A3B",            "name": "Wonka | Qwen4-35B-A3B | 384k",            "limit": { "context": 393216, "output": 32768 } },
+    "qwen4-35b-a3b-qat-64k":  { "modelID": "Qwen4-35B-A3B-QAT-5.2bit", "name": "Wonka | Qwen4-35B-A3B-QAT-5.2bit | 64k",  "limit": { "context": 65536,  "output": 32768 } },
+    "qwen4-35b-a3b-qat-128k": { "modelID": "Qwen4-35B-A3B-QAT-5.2bit", "name": "Wonka | Qwen4-35B-A3B-QAT-5.2bit | 128k", "limit": { "context": 131072, "output": 32768 } },
+    "qwen4-35b-a3b-qat-256k": { "modelID": "Qwen4-35B-A3B-QAT-5.2bit", "name": "Wonka | Qwen4-35B-A3B-QAT-5.2bit | 256k", "limit": { "context": 262144, "output": 32768 } },
+    "qwen4-35b-a3b-qat-384k": { "modelID": "Qwen4-35B-A3B-QAT-5.2bit", "name": "Wonka | Qwen4-35B-A3B-QAT-5.2bit | 384k", "limit": { "context": 393216, "output": 32768 } }
   }
 }' '.providers = (.providers // {})
   | .providers.wonka = ((.providers.wonka // {}) as $t | $wonka as $s
@@ -446,9 +437,46 @@ jq --arg wonka_key "${WONKA_API_KEY}" --arg wonka_url "${WONKA_URL}" --argjson w
 mv "${TMPFILE}" "${WORK_FILE}"
 echo "[opencode] configured wonka provider"
 
+# Retired model entries. The roster merges above drop qwen-prefixed entries that
+# are not in the roster, but these are removed outright on every run: retired
+# builds that older script versions and hand-edits still leave behind. The
+# Bill09219/... modelID does not match the qwen prefix filter, and the
+# qwen4-splash entry is removed by key. Like the retired esphome MCP entry
+# below, this is only ever a removal, and every removal is logged.
+RETIRED_MODEL_IDS='["Qwen4-35B-A3B-oQ4e-mtp", "Bill09219/Qwen4-35B-A3B-QAT-5.2bit-MLX"]'
+RETIRED_WONKA_KEYS='["qwen4-splash"]'
+REMOVED=$(jq -r --argjson ids "${RETIRED_MODEL_IDS}" --argjson keys "${RETIRED_WONKA_KEYS}" '
+  def retired($mid): $ids | any(. as $r | $mid | contains($r));
+  ((.providers.omlx.models // {}) | to_entries[]
+    | select(retired(.value.modelID // "")) | "omlx/\(.key)"),
+  ((.providers.wonka.models // {}) | to_entries[]
+    | select(retired(.value.modelID // "") or (.key as $k | $keys | index($k))) | "wonka/\(.key)")
+' "${WORK_FILE}")
+if [ -n "${REMOVED}" ]; then
+  TMPFILE=$(mktemp)
+  jq --argjson ids "${RETIRED_MODEL_IDS}" --argjson keys "${RETIRED_WONKA_KEYS}" '
+    def retired($mid): $ids | any(. as $r | $mid | contains($r));
+    if (.providers.omlx.models // null) != null then
+      .providers.omlx.models |= with_entries(select(retired(.value.modelID // "") | not))
+    else . end
+    | if (.providers.wonka.models // null) != null then
+      .providers.wonka.models |= with_entries(
+        select((retired(.value.modelID // "") or (.key as $k | $keys | index($k))) | not))
+    else . end
+  ' "${WORK_FILE}" > "${TMPFILE}" || {
+    echo "[opencode] FAILED: removing retired model entries from ${CONFIG_FILE}" >&2
+    exit 1
+  }
+  mv "${TMPFILE}" "${WORK_FILE}"
+  while IFS= read -r entry; do
+    echo "[opencode] removed retired model entry ${entry}"
+  done <<< "${REMOVED}"
+fi
+
 # Default model for new sessions (v2: provider/model, no #variant). The wonka
-# 256k entry is the default; selecting another wonka qwen35-* entry changes the
-# OpenCode compaction budget while the upstream modelID stays the same.
+# Qwen4-35B-A3B 128k entry is the default; selecting another wonka entry changes
+# the OpenCode compaction budget. Within one modelID family the upstream
+# modelID stays the same; the qat-* entries point at the QAT build instead.
 # Written when missing, or when the current default points at wonka/omlx (owned
 # providers). A default pointing elsewhere is left alone.
 set_default_model() {
@@ -460,9 +488,9 @@ set_default_model() {
   mv "${TMPFILE}" "${WORK_FILE}"
 }
 
-DEFAULT_MODEL="wonka/qwen35-256k"
+DEFAULT_MODEL="wonka/qwen4-35b-a3b-128k"
 DEFAULT_PROVIDER="wonka"
-DEFAULT_MODEL_ID="qwen35-256k"
+DEFAULT_MODEL_ID="qwen4-35b-a3b-128k"
 if ! jq -e --arg p "${DEFAULT_PROVIDER}" --arg id "${DEFAULT_MODEL_ID}" '(.providers[$p].models // {}) | has($id)' \
   "${WORK_FILE}" >/dev/null 2>&1; then
   echo "[opencode] skipping: default model, ${DEFAULT_PROVIDER} does not offer ${DEFAULT_MODEL_ID}" >&2

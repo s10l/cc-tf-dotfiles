@@ -1,6 +1,6 @@
 ---
 name: yolo
-description: Opt-in autonomous delivery mode. Use ONLY when the user explicitly enables it ("yolo", "yolo mode", "go yolo"). When active, commits, pushes and merges happen without approval, CI pipelines are monitored and fixed, images are published to the registry, source and deploy repos are driven through to deployment, anything exposed or state-changing is protected with Authelia, DNS is checked but never changed, all work happens in dedicated git worktrees, and tasks are delegated to subagents - never more than two at a time.
+description: Opt-in autonomous delivery mode. Use ONLY when the user explicitly enables it ("yolo", "yolo mode", "go yolo"). When active, commits, pushes and merges happen without approval, CI pipelines are monitored and fixed, images are published to the registry, source and deploy repos are driven through to deployment, anything exposed or state-changing is protected with Authelia, DNS is checked but never changed, all work happens in dedicated git worktrees, and tasks are delegated to subagents - never more than three at a time.
 ---
 
 # Yolo
@@ -50,8 +50,7 @@ does not replace them:
    do not stack another worktree on top of it.
 
 3. **Delegate to subagents.** Spawn one subagent per subtask. Never run more
-   than **two subagents at the same time** - this is stricter than the global
-   delegation rule (three); under yolo the limit is two. Queue everything
+   than **three subagents at the same time**. Queue everything
    else. Each subagent gets the full context it needs: repo path, worktree
    path, branch, the parent task, and the fact that yolo is active, so it may
    commit, push and merge without asking. A subtask's done-state includes
@@ -157,9 +156,8 @@ rules in this skill apply.
 - **Exposed means Authelia.** Anything that controls something, changes
   settings or exposes an endpoint must be behind `authelia@docker` (see the
   `authelia` and `traefik` skills). Shipping it unprotected is not an option.
-- **Max two subagents in parallel.** Never launch a third concurrent
-  subagent under yolo - this is stricter than the global delegation rule.
-  Every subtask stays small and single-purpose.
+- **Max three subagents in parallel.** Never launch a fourth concurrent
+  subagent under yolo. Every subtask stays small and single-purpose.
 - **Secrets stay untouched.** Never read, print, log or commit a secret.
   Registry and deploy credentials are used transparently by the tooling,
   never inspected.

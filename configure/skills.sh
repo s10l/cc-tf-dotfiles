@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# TEMPORARILY DISABLED (2026-12-15, user request): stop copying skills to
+# ~/.agents/skills. Delete this block to re-enable.
+echo "[skills] skipping: temporarily disabled"
+exit 0
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILLS_SRC="${SCRIPT_DIR}/skills.d"
 SKILLS_DST="${HOME}/.agents/skills"

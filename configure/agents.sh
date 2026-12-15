@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# TEMPORARILY DISABLED (2026-12-15, user request): stop overwriting
+# ~/.agents/AGENTS.md. Delete this block to re-enable.
+echo "[agents] skipping: temporarily disabled"
+exit 0
+
 AGENTS_DIR="${HOME}/.agents"
 AGENTS_FILE="${AGENTS_DIR}/AGENTS.md"
 

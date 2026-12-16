@@ -16,7 +16,7 @@ AGENTS_MARKER="${HOME}/.agents/AGENTS.md"
 mkdir -p "${OPENCODE_DIR}"
 
 if [ ! -f "${AGENTS_MARKER}" ]; then
-  echo "[opencode] note: ${AGENTS_MARKER} not found (run configure/agents.sh to install it); wiring the instructions pointer anyway"
+  echo "[opencode] note: ${AGENTS_MARKER} not found (installed by configure/agentic.sh from ai/agentic-framework); wiring the instructions pointer anyway"
 fi
 
 CONFIG_FILE=""

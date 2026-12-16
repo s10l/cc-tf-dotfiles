@@ -1,6 +1,6 @@
 # cc-tf-dotfiles
 
-A bootstrapping toolkit for setting up development environment dotfiles, including Git credential management (GitHub/GitLab via Infisical secrets) and OpenCode skills installation.
+A bootstrapping toolkit for setting up development environment dotfiles, including Git credential management (GitHub/GitLab via Infisical secrets) and agent asset deployment (standard AGENTS.md, skills and agents from ai/agentic-framework).
 
 ## Installation
 
@@ -36,9 +36,12 @@ The modules are:
   it and authenticates with Infisical secret `/git/glpat-admin`
 - **SSH** (`ssh-id.sh`): Installs your `id_ed25519*` keys from Infisical path
   `/ssh` and sets a default identity in `~/.ssh/config`
-- **Agent instructions** (`agents.sh`): Installs the canonical, agent-agnostic
-  global instructions to `~/.agents/AGENTS.md`. The script is the source of
-  truth; the deployed file is its output
+- **Agentic framework** (`agentic.sh`): Probes
+  `https://gitlab.stefanbickel.com/ai/agentic-framework.git` (the git-centric
+  source of truth for agent assets), clones or pulls it to
+  `~/.config/agentic-framework` and runs its `deploy/install.sh` to install
+  the standard AGENTS.md, skills and agents (skips with a reason when the
+  repo is unreachable)
 - **OpenCode** (`opencode.sh`): Patches OpenCode config (`opencode.json(c)`) to
   point `instructions` at `~/.agents/AGENTS.md` and merges the `omlx` and
   `wonka` providers/models (v2 shape; keys/URLs from Infisical), the hard-deny
@@ -46,17 +49,14 @@ The modules are:
   the retired `esphome` MCP entry). The script is the source of truth; the
   deployed config is its output, and is backed up to `opencode.json(c).bak` on
   every run
-- **Skills** (`skills.sh`): Copies skills from `configure/skills.d/` to
-  `~/.agents/skills/`
-- **Uber Tools** (`uber-tools.sh`): Clones `https://${GITLAB_HOST}/uber/tools.git` to `~/.config/uber-tools` (or updates it), then adds its directory to PATH and an `ut` alias in both `~/.bashrc` and `~/.zshrc` (skips if `~/.config/gitlab/.env` is missing)
 
 `./bootstrap.sh --dry-run` validates the module order and lists what would run
 without touching anything.
 
 ## Development
 
-`AGENTS.md` describes the deployment model, the module contract and how to
-write a skill.
+`AGENTS.md` describes the deployment model, the module contract and how agent
+assets are deployed.
 
 ## License
 

@@ -22,7 +22,6 @@ Consequences:
 | `bootstrap.sh` | The only entry point. |
 | `lib/common.sh` | Shared helpers, sourced by the modules. |
 | `configure/*.sh` | One module per file, applied on every run. |
-| `configure/skills.d/<skill>/SKILL.md` | Source of an agent skill. |
 | `bin/<tool>/` | Executables put on `PATH`. |
 
 ## How deployment works
@@ -101,50 +100,34 @@ echo "[${tag}] installed ..."
 
 ## Skills
 
-Skills are the main thing configured here. A skill is a directory under
-`configure/skills.d/` holding a `SKILL.md`; supporting files can live beside it
-in `reference/`. `configure/skills.sh` copies each one to
-`~/.agents/skills/<name>/`, replacing what is there.
-
-To add one: create `configure/skills.d/<name>/SKILL.md`, then run
-`bash configure/skills.sh`. Editing a skill in the repo has no effect until it
-is reinstalled — the installed copy is what runs.
-
-Skills are **copied, never symlinked**, for security reasons: the installed
-tree is loaded as agent instructions, and it must not be able to change
-because something edited a working tree. Do not "optimise" this into symlinks.
-The `rm -rf` in `skills.sh` is safe for the same reason: it only ever deletes a
-copy that is about to be replaced.
-
-### Writing a skill
-
-- YAML frontmatter with `name` (matching the directory) and a `description`
-  that says when to reach for it.
-- `## What I do` — numbered, imperative steps with the exact commands.
-- `## When to use me` — the trigger, in the user's words.
-- `## Rules` — boundaries, including what must never happen unasked.
-- `## Output format notes` — when the skill parses command output, show the
-  shape and say which column or line matters.
-
-Write for a shell with no profile loaded: absolute paths, not aliases, and do
-not assume environment variables are set. Prefer read-only actions; a skill
-that changes remote state must say so and wait to be asked.
+Skills are no longer configured here. `configure/skills.d/` is retired: skills
+live in `ai/agentic-framework` (the git-centric source of truth), and
+`configure/agentic.sh` deploys them from there to `~/.agents/skills/<name>/`
+(clone or fast-forward the repo to `~/.config/agentic-framework`, then run its
+`deploy/install.sh`). The copy-never-symlink + `rm -rf` safety rationale — the
+installed tree is loaded as agent instructions, so it must not be able to
+change because something edited a working tree — lives in agentic-framework's
+`deploy/install.sh`. To add or change a skill, edit it in that repo.
 
 ## Agent configuration is generated
 
 Agent configuration is split by scope:
 
-- `configure/agents.sh` owns the canonical, agent-agnostic instructions file
-  `~/.agents/AGENTS.md`.
+- `~/.agents/AGENTS.md`, the canonical, agent-agnostic instructions file, is
+  installed by `ai/agentic-framework` via `configure/agentic.sh`: that repo is
+  the git-centric source of truth (cloned or fast-forwarded to
+  `~/.config/agentic-framework`), and its `deploy/install.sh` writes the file.
+  This repo no longer carries it.
 - `configure/opencode.sh` owns OpenCode-specific wiring: it patches
   `~/.config/opencode/opencode.json(c)` (instructions pointer to
   `~/.agents/AGENTS.md`, permissions, provider/model defaults, MCP entries) and
   is the source of truth for that config.
 
-The scripts are the source of truth; the deployed files are their output.
+The sources of truth are the `ai/agentic-framework` repo and
+`configure/opencode.sh`; the deployed files are their output.
 
 - Never edit a deployed file to make a change stick — it is overwritten on the
-  next run. Change the script.
+  next run. Change the source.
 - Never read `opencode.json(c)`: it can hold provider API keys.
 - Keep merges additive. Before overwriting, `opencode.sh` compares everything
   except the keys it owns and refuses to write if anything else moved, so a

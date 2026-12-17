@@ -43,12 +43,13 @@ The modules are:
   the standard AGENTS.md, skills and agents (skips with a reason when the
   repo is unreachable)
 - **OpenCode** (`opencode.sh`): Patches OpenCode config (`opencode.json(c)`) to
-  point `instructions` at `~/.agents/AGENTS.md` and merges the `omlx` and
-  `wonka` providers/models (v2 shape; keys/URLs from Infisical), the hard-deny
-  permissions and the `home-assistant` / `ha-mcp-admin` MCP entries (and removes
-  the retired `esphome` MCP entry). The script is the source of truth; the
-  deployed config is its output, and is backed up to `opencode.json(c).bak` on
-  every run
+  point `instructions` at `~/.agents/AGENTS.md` (dropping the retired
+  `DOTFILES-AGENTS.md` entry left by earlier versions), default new sessions to
+  the `coordinator` agent, and merge the `omlx` and `wonka` providers/models
+  (v2 shape; keys/URLs from Infisical), the hard-deny permissions and the
+  `home-assistant` / `ha-mcp-admin` MCP entries (and remove the retired
+  `esphome` MCP entry). The script is the source of truth; the deployed config
+  is its output, and is backed up to `opencode.json(c).bak` on every run
 
 `./bootstrap.sh --dry-run` validates the module order and lists what would run
 without touching anything.

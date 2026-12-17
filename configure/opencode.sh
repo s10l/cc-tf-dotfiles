@@ -155,9 +155,10 @@ if ! jq -e . "${WORK_FILE}" >/dev/null 2>&1; then
 fi
 
 # Snapshot of everything this script must not touch. providers.omlx,
-# providers.wonka, permission, instructions, the root model default and the MCP
-# entries below are the only keys it is allowed to change; anything else that
-# moves between here and the final write is a bug, and the write is refused.
+# providers.wonka, permission, instructions, the root model default, the default
+# agent and the MCP entries below are the only keys it is allowed to change;
+# anything else that moves between here and the final write is a bug, and the
+# write is refused.
 # Taken after sanitising, so stripped JSONC comments do not count as a change.
 #
 # .model is owned but only ever rewritten towards the wonka default below (or
@@ -178,7 +179,7 @@ fi
 # a bare "mcp": {} is dropped, anything else is compared.
 # .mcp["esphome"] is excluded and only ever deleted: the entry was retired, and
 # configs from earlier script versions must lose it.
-SNAP_FILTER='del(.providers.omlx, .providers.wonka, .provider.omlx, .permission, .instructions, .model, .apiKey, .mcp["home-assistant"], .mcp["esphome"], .mcp["ha-mcp-admin"]) | if (.provider // {}) == {} then del(.provider) else . end | if (.providers // {}) == {} then del(.providers) else . end | if (.mcp // {}) == {} then del(.mcp) else . end'
+SNAP_FILTER='del(.providers.omlx, .providers.wonka, .provider.omlx, .permission, .instructions, .model, .default_agent, .apiKey, .mcp["home-assistant"], .mcp["esphome"], .mcp["ha-mcp-admin"]) | if (.provider // {}) == {} then del(.provider) else . end | if (.providers // {}) == {} then del(.providers) else . end | if (.mcp // {}) == {} then del(.mcp) else . end'
 jq -S "${SNAP_FILTER}" "${WORK_FILE}" > "${SNAP_FILE}"
 
 if jq -e ".instructions" "${WORK_FILE}" >/dev/null 2>&1; then
@@ -527,6 +528,36 @@ else
   esac
 fi
 
+# Default agent for new sessions. The coordinator agent is the lab-standard
+# read-only primary orchestrator; ai/agentic-framework (deployed by
+# configure/agentic.sh) installs it under ~/.config/opencode/agents. Written
+# when missing, like the model default: a hand-set value is kept. OpenCode
+# falls back to the built-in build agent when the named agent does not exist,
+# so writing the pointer before the framework deploys is safe.
+set_default_agent() {
+  TMPFILE=$(mktemp)
+  jq --arg agent "${DEFAULT_AGENT}" '.default_agent = $agent' "${WORK_FILE}" > "${TMPFILE}" || {
+    echo "[opencode] FAILED: writing the default agent into ${CONFIG_FILE}" >&2
+    exit 1
+  }
+  mv "${TMPFILE}" "${WORK_FILE}"
+}
+
+DEFAULT_AGENT="coordinator"
+current_agent="$(jq -r '.default_agent | if type == "string" then . elif . == null then "" else "a non-string value" end' "${WORK_FILE}")"
+case "${current_agent}" in
+  "")
+    set_default_agent
+    echo "[opencode] set default agent ${DEFAULT_AGENT}"
+    ;;
+  "${DEFAULT_AGENT}")
+    echo "[opencode] default agent already ${DEFAULT_AGENT}"
+    ;;
+  *)
+    echo "[opencode] skipping: default agent, keeping ${current_agent}; the script only sets a missing default" >&2
+    ;;
+esac
+
 # home-assistant MCP. The script owns this one entry: it is replaced outright on
 # every run, so hand-edits to it do not survive. Other MCP entries are untouched.
 # Both values are passed in, so neither the host nor the token appears in the jq
@@ -595,7 +626,7 @@ fi
 TMPFILE=$(mktemp)
 jq -S "${SNAP_FILTER}" "${WORK_FILE}" > "${TMPFILE}"
 if ! diff -u "${SNAP_FILE}" "${TMPFILE}" >/dev/null 2>&1; then
-  echo "[opencode] ABORT: the merge would change ${CONFIG_FILE} outside providers.omlx / providers.wonka / permission / instructions / the model default / the MCP entries / a removed root apiKey" >&2
+  echo "[opencode] ABORT: the merge would change ${CONFIG_FILE} outside providers.omlx / providers.wonka / permission / instructions / the model default / the default agent / the MCP entries / a removed root apiKey" >&2
   diff -u "${SNAP_FILE}" "${TMPFILE}" >&2 || true
   echo "[opencode]   ${CONFIG_FILE} was left untouched; please report this" >&2
   rm -f "${TMPFILE}"

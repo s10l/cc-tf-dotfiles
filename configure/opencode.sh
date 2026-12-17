@@ -195,6 +195,22 @@ else
   echo "[opencode] added instructions"
 fi
 
+# Retired instructions entry. Earlier versions of this script (then
+# configure/oc-config.sh) created ~/.config/opencode/DOTFILES-AGENTS.md and
+# pointed instructions at it; the agent-agnostic instructions now live at
+# ~/.agents/AGENTS.md, installed by ai/agentic-framework via
+# configure/agentic.sh, and nothing writes DOTFILES-AGENTS.md any more.
+# Configs from those versions still carry the stale entry - OpenCode skips the
+# missing file, so it is harmless but misleading - and it is removed on every
+# run. Like the retired esphome MCP entry below, this is only ever a removal,
+# and the removal is logged.
+STALE_INSTRUCTION="${OPENCODE_DIR}/DOTFILES-AGENTS.md"
+if jq -e --arg stale "${STALE_INSTRUCTION}" '.instructions | index($stale) != null' "${WORK_FILE}" >/dev/null 2>&1; then
+  TMPFILE=$(mktemp)
+  jq --arg stale "${STALE_INSTRUCTION}" '.instructions |= map(select(. != $stale))' "${WORK_FILE}" > "${TMPFILE}" && mv "${TMPFILE}" "${WORK_FILE}"
+  echo "[opencode] removed retired instructions entry ${STALE_INSTRUCTION} (the file is gone; superseded by ${AGENTS_MARKER})"
+fi
+
 if jq -e '.permission | type == "string"' "${WORK_FILE}" >/dev/null 2>&1; then
   echo "[opencode] skipping permissions: .permission is a flat string; convert to an object and rerun"
 else

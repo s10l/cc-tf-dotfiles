@@ -120,8 +120,8 @@ Agent configuration is split by scope:
   This repo no longer carries it.
 - `configure/opencode.sh` owns OpenCode-specific wiring: it patches
   `~/.config/opencode/opencode.json(c)` (instructions pointer to
-  `~/.agents/AGENTS.md`, permissions, provider/model defaults, MCP entries) and
-  is the source of truth for that config.
+  `~/.agents/AGENTS.md`, the default agent, permissions, provider/model
+  defaults, MCP entries) and is the source of truth for that config.
 
 The sources of truth are the `ai/agentic-framework` repo and
 `configure/opencode.sh`; the deployed files are their output.
